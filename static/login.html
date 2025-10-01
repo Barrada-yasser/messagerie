@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ChatApp - Connexion / Inscription</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body class="auth-body">
+    <div class="auth-container">
+        <div class="auth-card">
+            <div class="brand">
+                <div class="logo">💬</div>
+                <h1>ChatApp</h1>
+            </div>
+
+            <div id="alert" class="alert" hidden></div>
+
+            <form id="loginForm" class="form visible" autocomplete="on">
+                <div class="form-group">
+                    <label for="loginEmail">Email</label>
+                    <input type="email" id="loginEmail" placeholder="email@exemple.com" required />
+                </div>
+                <div class="form-group">
+                    <label for="loginPassword">Mot de passe</label>
+                    <input type="password" id="loginPassword" placeholder="••••••••" required />
+                </div>
+                <button type="submit" class="btn primary w-100">Se connecter</button>
+            </form>
+            <p class="foot-note">Pas encore de compte ? <a class="link" href="/static/register.html">Inscrivez-vous ici</a></p>
+        </div>
+    </div>
+
+    <script>
+    const API_BASE = 'http://localhost:8000';
+
+    const alertBox = document.getElementById('alert');
+    function showAlert(message, type = 'error') {
+        alertBox.textContent = message;
+        alertBox.className = `alert ${type}`;
+        alertBox.hidden = false;
+    }
+    function hideAlert() { alertBox.hidden = true; }
+
+    const loginForm = document.getElementById('loginForm');
+
+    // If already authenticated, go to chat
+    (function redirectIfLoggedIn() {
+        const token = localStorage.getItem('session_token');
+        if (token) {
+            window.location.href = '/static/chat.html';
+        }
+    })();
+
+    // Login
+    loginForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        hideAlert();
+        const email = document.getElementById('loginEmail').value.trim();
+        const password = document.getElementById('loginPassword').value;
+        try {
+            const res = await fetch(`${API_BASE}/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, password })
+            });
+            if (!res.ok) throw new Error((await res.json()).detail || 'Echec de connexion');
+            const data = await res.json();
+            localStorage.setItem('session_token', data.session_token);
+            localStorage.setItem('current_user_id', data.user_id);
+            localStorage.setItem('current_user_name', data.nom);
+            window.location.href = '/static/chat.html';
+        } catch (err) {
+            showAlert(err.message || 'Erreur inconnue');
+        }
+    });
+
+    // No register form on this page
+    </script>
+</body>
+</html>
+
+

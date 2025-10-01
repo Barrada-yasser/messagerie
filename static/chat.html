@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ChatApp - Messagerie</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body class="chat-body">
+    <div class="chat-layout">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div class="brand-compact">💬 ChatApp</div>
+                <button id="btnLogout" class="btn ghost">Se déconnecter</button>
+            </div>
+            <div class="search-box">
+                <input id="searchInput" type="text" placeholder="Rechercher..." />
+                <button id="btnSearch" class="btn primary">Rechercher</button>
+            </div>
+            <div class="user-list" id="conversations"></div>
+            <div class="divider"></div>
+            <div class="user-list" id="searchResults"></div>
+        </aside>
+
+        <main class="chat-main">
+            <header class="chat-header">
+                <div>
+                    <div class="chat-with" id="chatWith">Sélectionnez un utilisateur</div>
+                    <div class="chat-sub" id="chatSub"></div>
+                </div>
+            </header>
+
+            <section id="messages" class="messages"></section>
+
+            <footer class="composer">
+                <input type="text" id="messageInput" placeholder="Écrire un message..." />
+                <div class="composer-actions">
+                    <label class="icon-btn" title="Envoyer une image">
+                        📷
+                        <input id="imageInput" type="file" accept="image/*" hidden />
+                    </label>
+                    <label class="icon-btn" title="Envoyer un audio">
+                        🎤
+                        <input id="audioInput" type="file" accept="audio/*" hidden />
+                    </label>
+                    <button id="btnSend" class="btn primary">Envoyer</button>
+                </div>
+            </footer>
+        </main>
+    </div>
+
+    <script>
+    const API_BASE = 'http://localhost:8000';
+    let sessionToken = localStorage.getItem('session_token');
+    let currentUserId = localStorage.getItem('current_user_id');
+    let currentUserName = localStorage.getItem('current_user_name');
+    let activeUser = null; // { user_id, nom, email }
+    let poller = null;
+
+    if (!sessionToken) {
+        window.location.href = '/static/login.html';
+    }
+
+    const btnLogout = document.getElementById('btnLogout');
+    btnLogout.addEventListener('click', () => {
+        localStorage.removeItem('session_token');
+        localStorage.removeItem('current_user_id');
+        localStorage.removeItem('current_user_name');
+        window.location.href = '/static/login.html';
+    });
+
+    const searchInput = document.getElementById('searchInput');
+    const btnSearch = document.getElementById('btnSearch');
+    const searchResults = document.getElementById('searchResults');
+    const conversationsEl = document.getElementById('conversations');
+    const messagesEl = document.getElementById('messages');
+    const chatWith = document.getElementById('chatWith');
+    const chatSub = document.getElementById('chatSub');
+    const messageInput = document.getElementById('messageInput');
+    const btnSend = document.getElementById('btnSend');
+    const imageInput = document.getElementById('imageInput');
+    const audioInput = document.getElementById('audioInput');
+
+    function fmtTime(ts) {
+        try {
+            const d = new Date(ts * 1000);
+            return d.toLocaleString();
+        } catch (e) { return ''; }
+    }
+
+    function renderMessage(msg) {
+        const mine = msg.sender_id === currentUserId;
+        const wrap = document.createElement('div');
+        wrap.className = `bubble ${mine ? 'mine' : 'theirs'}`;
+
+        if (msg.type === 'text') {
+            wrap.textContent = msg.message_text;
+        } else if (msg.type === 'image') {
+            const link = document.createElement('a');
+            link.href = msg.file_path;
+            link.target = '_blank';
+            const img = document.createElement('img');
+            img.src = msg.file_path;
+            img.className = 'img-msg';
+            img.alt = 'image';
+            link.appendChild(img);
+            wrap.appendChild(link);
+            const dl = document.createElement('a');
+            dl.href = msg.file_path;
+            dl.download = '';
+            dl.className = 'download-link';
+            dl.textContent = '⬇';
+            wrap.appendChild(dl);
+        } else if (msg.type === 'audio') {
+            const audio = document.createElement('audio');
+            audio.controls = true;
+            audio.src = msg.file_path;
+            wrap.appendChild(audio);
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = fmtTime(msg.timestamp);
+        wrap.appendChild(meta);
+        return wrap;
+    }
+
+    function avatarFor(name){
+        const initials = (name||'U').trim().charAt(0).toUpperCase();
+        const hue = Math.floor((initials.charCodeAt(0) * 17) % 360);
+        const bg = `hsl(${hue} 60% 45%)`;
+        return `<div class="avatar" style="background:${bg}">${initials}</div>`;
+    }
+
+    function renderConversationItem(conv){
+        const peer = conv;
+        const last = conv.last_message || {};
+        const el = document.createElement('button');
+        el.className = 'conversation-item';
+        const preview = last.type === 'text' ? (last.message_text || '') : (last.type === 'image' ? '[Image]' : last.type === 'audio' ? '[Audio]' : '');
+        el.innerHTML = `${avatarFor(peer.nom)}<div class="conv-main"><div class="conv-top"><span class="conv-name">${peer.nom || 'Utilisateur'}</span><span class="conv-time">${fmtTime(last.timestamp || 0)}</span></div><div class="conv-bottom"><span class="conv-preview">${(preview||'').slice(0,30)}</span>${conv.unread ? `<span class="badge">${conv.unread}</span>`:''}</div></div>`;
+        el.addEventListener('click', ()=> selectUser(peer));
+        return el;
+    }
+
+    async function loadConversations(){
+        try{
+            const res = await fetch(`${API_BASE}/conversations`, { headers: { 'X-Session-Token': sessionToken }});
+            const data = await res.json();
+            conversationsEl.innerHTML = '';
+            (data.conversations||[]).forEach(c=> conversationsEl.appendChild(renderConversationItem(c)));
+        }catch(e){ console.error(e); }
+    }
+
+    function renderMessages(list) {
+        messagesEl.innerHTML = '';
+        list.forEach(m => messagesEl.appendChild(renderMessage(m)));
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    async function searchUsers() {
+        const q = searchInput.value.trim();
+        if (!q) return;
+        searchResults.innerHTML = '<div class="hint">Recherche...</div>';
+        try {
+            const res = await fetch(`${API_BASE}/search_user?q=${encodeURIComponent(q)}`);
+            const data = await res.json();
+            if (!data.success) throw new Error(data.message || 'Recherche échouée');
+            const { results } = data;
+            if (!results || results.length === 0) {
+                searchResults.innerHTML = '<div class="hint">Aucun utilisateur trouvé</div>';
+                return;
+            }
+            searchResults.innerHTML = '';
+            results.forEach(u => {
+                const item = document.createElement('button');
+                item.className = 'user-item';
+                item.innerHTML = `<div class="user-name">${u.nom || 'Utilisateur'}</div><div class="user-email">${u.email || ''}</div>`;
+                item.addEventListener('click', () => selectUser(u));
+                searchResults.appendChild(item);
+            });
+        } catch (err) {
+            searchResults.innerHTML = `<div class="error">${err.message || 'Erreur inconnue'}</div>`;
+        }
+    }
+
+    async function selectUser(u) {
+        activeUser = u;
+        chatWith.textContent = u.nom || 'Utilisateur';
+        chatSub.textContent = u.email || '';
+        await loadMessages();
+        startPolling();
+    }
+
+    async function loadMessages() {
+        if (!activeUser) return;
+        try {
+            const res = await fetch(`${API_BASE}/messages?other_user_id=${encodeURIComponent(activeUser.user_id)}`, {
+                headers: { 'X-Session-Token': sessionToken }
+            });
+            if (!res.ok) throw new Error((await res.json()).detail || 'Echec de récupération');
+            const data = await res.json();
+            renderMessages(data.messages || []);
+        } catch (err) {
+            console.error(err);
+        }
+    }
+
+    function startPolling() {
+        if (poller) clearInterval(poller);
+        poller = setInterval(()=>{
+            loadMessages();
+            loadConversations();
+        }, 3000);
+    }
+
+    async function sendText() {
+        if (!activeUser) return;
+        const content = messageInput.value.trim();
+        if (!content) return;
+        messageInput.value = '';
+        try {
+            const res = await fetch(`${API_BASE}/send_message`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Session-Token': sessionToken
+                },
+                body: JSON.stringify({ receiver_id: activeUser.user_id, message_text: content })
+            });
+            if (!res.ok) throw new Error((await res.json()).detail || 'Envoi échoué');
+            await loadMessages();
+        } catch (err) {
+            alert(err.message || 'Erreur inconnue');
+        }
+    }
+
+    async function sendFile(endpoint, fileInput) {
+        if (!activeUser) return;
+        const file = fileInput.files[0];
+        if (!file) return;
+        const form = new FormData();
+        form.append('receiver_id', activeUser.user_id);
+        form.append('file', file);
+        try {
+            const res = await fetch(`${API_BASE}/${endpoint}`, {
+                method: 'POST',
+                headers: { 'X-Session-Token': sessionToken },
+                body: form
+            });
+            if (!res.ok) throw new Error((await res.json()).detail || 'Upload échoué');
+            fileInput.value = '';
+            await loadMessages();
+        } catch (err) {
+            alert(err.message || 'Erreur inconnue');
+        }
+    }
+
+    btnSearch.addEventListener('click', searchUsers);
+    searchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') searchUsers(); });
+    btnSend.addEventListener('click', sendText);
+    messageInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendText(); } });
+    imageInput.addEventListener('change', () => sendFile('send_image', imageInput));
+    audioInput.addEventListener('change', () => sendFile('send_audio', audioInput));
+
+    // Initial load
+    loadConversations();
+    // Optional: auto-focus search on load
+    searchInput.focus();
+    </script>
+</body>
+</html>
+
+
