@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ChatApp - Inscription</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body class="auth-body">
+    <div class="auth-container">
+        <div class="auth-card">
+            <div class="brand">
+                <div class="logo">✨</div>
+                <h1>Créer un compte</h1>
+            </div>
+
+            <div id="alert" class="alert" hidden></div>
+
+            <form id="registerForm" class="form" autocomplete="on">
+                <div class="form-group">
+                    <label for="regName">Nom d'utilisateur</label>
+                    <input type="text" id="regName" placeholder="Votre nom" required />
+                </div>
+                <div class="form-group">
+                    <label for="regEmail">Email</label>
+                    <input type="email" id="regEmail" placeholder="email@exemple.com" required />
+                </div>
+                <div class="form-group">
+                    <label for="regPassword">Mot de passe</label>
+                    <input type="password" id="regPassword" placeholder="••••••••" required />
+                </div>
+                <button type="submit" class="btn success w-100">Créer un compte</button>
+            </form>
+
+            <p class="foot-note">Déjà un compte ? <a class="link" href="/static/login.html">Connectez-vous ici</a></p>
+        </div>
+    </div>
+
+    <script>
+    const API_BASE = 'http://localhost:8000';
+    const alertBox = document.getElementById('alert');
+    function showAlert(message, type = 'error') {
+        alertBox.textContent = message;
+        alertBox.className = `alert ${type}`;
+        alertBox.hidden = false;
+    }
+    function hideAlert(){ alertBox.hidden = true; }
+
+    const form = document.getElementById('registerForm');
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        hideAlert();
+        const nom = document.getElementById('regName').value.trim();
+        const email = document.getElementById('regEmail').value.trim();
+        const password = document.getElementById('regPassword').value;
+        try {
+            const res = await fetch(`${API_BASE}/register`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ nom, email, password })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) throw new Error(data.detail || data.message || 'Inscription échouée');
+            showAlert('Compte créé avec succès. Redirection...', 'success');
+            setTimeout(() => { window.location.href = '/static/login.html'; }, 800);
+        } catch (err) {
+            showAlert(err.message || 'Erreur inconnue');
+        }
+    });
+    </script>
+</body>
+</html>
+
+
