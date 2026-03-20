@@ -1,1 +1,68 @@
-
+# ─── TravelBot IA - Assistant Voyage Multi-Agents ────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: travelbot-deployment
+  labels:
+    app: travelbot
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: travelbot
+  template:
+    metadata:
+      labels:
+        app: travelbot
+    spec:
+      containers:
+        - name: travelbot
+          image: barrada-yasser/travelbot:latest
+          ports:
+            - containerPort: 5000
+          env:
+            - name: CLAUDE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: api-secrets
+                  key: claude-api-key
+            - name: AMADEUS_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: api-secrets
+                  key: amadeus-api-key
+            - name: TWILIO_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: api-secrets
+                  key: twilio-auth-token
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "250m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: travelbot-service
+spec:
+  selector:
+    app: travelbot
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 5000
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: api-secrets
+type: Opaque
+data:
+  claude-api-key: <base64-encoded-key>
+  amadeus-api-key: <base64-encoded-key>
+  twilio-auth-token: <base64-encoded-token>
